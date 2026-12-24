@@ -69,6 +69,11 @@ object FeaturePolicyBridge {
     fun remove(ruleId: String): Boolean = engine.remove(ruleId).also { persist() }
     fun rules(): List<PolicyRule> = engine.allRules()
 
+    fun previewDomain(domain: String, uid: Int, now: Long = System.currentTimeMillis()): com.celzero.bravedns.features.PolicyDecision {
+        val calendar = Calendar.getInstance().apply { timeInMillis = now }
+        return engine.preview(buildContext(domain, null, uid, null, calendar), now)
+    }
+
     fun addTemporaryException(exception: TemporaryException) {
         engine.addTemporaryException(exception)
         persist()

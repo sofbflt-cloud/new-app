@@ -177,6 +177,11 @@ interface RethinkLogDao {
     fun getDataUsage(fromTime: Long, toTime: Long): DataUsage?
 
     @Query(
+        "SELECT :uid AS uid, COALESCE(SUM(uploadBytes), 0) AS uploadBytes, COALESCE(SUM(downloadBytes), 0) AS downloadBytes FROM RethinkLog WHERE uid = :uid AND timeStamp >= :fromTime AND timeStamp < :toTime"
+    )
+    suspend fun getDataUsageForUid(uid: Int, fromTime: Long, toTime: Long): DataUsage?
+
+    @Query(
         "SELECT uid, '' as ipAddress, port, COUNT(dnsQuery) as count, flag as flag, 0 as blocked, dnsQuery as appOrDnsName, SUM(downloadBytes) as downloadBytes, SUM(uploadBytes) as uploadBytes, SUM(downloadBytes + uploadBytes) as totalBytes FROM RethinkLog WHERE timeStamp > :to and dnsQuery != '' GROUP BY dnsQuery ORDER BY count DESC LIMIT 3"
     )
     fun getDomainLogsLimited(to: Long): PagingSource<Int, AppConnection>

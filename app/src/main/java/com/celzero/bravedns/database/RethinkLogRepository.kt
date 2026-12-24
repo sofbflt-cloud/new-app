@@ -64,6 +64,10 @@ class RethinkLogRepository(private val logDao: RethinkLogDao) {
         return logDao.getDataUsage(from, to)
     }
 
+    suspend fun getDataUsageForUid(uid: Int, from: Long, to: Long): DataUsage? {
+        return logDao.getDataUsageForUid(uid, from, to)
+    }
+
     suspend fun getActivityBuckets(
         rangeStart: Long,
         rangeEnd: Long,

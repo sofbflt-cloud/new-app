@@ -5,6 +5,8 @@ on:
   push:
     paths:
       - ".github/workflows/import-and-build.yml"
+      - "app/src/main/java/com/celzero/bravedns/features/**"
+      - "app/src/test/java/com/celzero/bravedns/features/**"
 
 permissions:
   contents: write
@@ -35,6 +37,8 @@ jobs:
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='NEW_APP_FEATURE_ROADMAP.md' \
+            --exclude='app/src/main/java/com/celzero/bravedns/features/' \
+            --exclude='app/src/test/java/com/celzero/bravedns/features/' \
             /tmp/rethink-upstream/ ./
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"

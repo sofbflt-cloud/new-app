@@ -15,6 +15,7 @@ enum class NetworkKind { WIFI, CELLULAR, ETHERNET, VPN, OTHER }
 
 data class RuleCondition(
     val appId: String? = null,
+    val groupId: String? = null,
     val domain: String? = null,
     val ipOrCidr: String? = null,
     val network: NetworkKind? = null,
@@ -202,8 +203,8 @@ class FeatureRuleEngine {
             .filter {
                 it.enabled &&
                     (it.profileId == null || it.profileId == activeProfile) &&
-                    (activeProfile == null || it.target != PolicyTarget.PROFILE ||
-                        it.id in (profiles[activeProfile]?.ruleIds ?: emptySet())) &&
+                    (it.target != PolicyTarget.PROFILE ||
+                        (activeProfile != null && it.id in (profiles[activeProfile]?.ruleIds ?: emptySet()))) &&
                     (context.target == null || it.target == context.target ||
                         it.target == PolicyTarget.APPLICATION || it.target == PolicyTarget.PROFILE) &&
                     matches(it.condition, context)
@@ -302,6 +303,7 @@ class FeatureRuleEngine {
 
     private fun matches(c: RuleCondition, x: PolicyContext): Boolean {
         if (c.appId != null && c.appId != x.appId) return false
+        if (c.groupId != null && groups[c.groupId]?.appIds?.contains(x.appId) != true) return false
         if (c.domain != null && !domainMatches(c.domain, x.domain.orEmpty())) return false
         if (c.ipOrCidr != null && c.ipOrCidr != x.ip) return false
         if (c.network != null && c.network != x.network) return false

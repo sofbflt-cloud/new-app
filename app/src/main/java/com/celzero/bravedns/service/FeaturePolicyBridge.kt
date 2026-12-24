@@ -5,7 +5,6 @@
 package com.celzero.bravedns.service
 
 import com.celzero.bravedns.features.FeatureRuleEngine
-import com.celzero.bravedns.features.NetworkKind
 import com.celzero.bravedns.features.PolicyAction
 import com.celzero.bravedns.features.PolicyContext
 import com.celzero.bravedns.features.PolicyRule
@@ -34,7 +33,6 @@ object FeaturePolicyBridge {
             PolicyContext(
                 appId = uid.toString(),
                 domain = domain,
-                network = NetworkKind.OTHER,
                 minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE),
                 dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK),
                 target = PolicyTarget.DOMAIN

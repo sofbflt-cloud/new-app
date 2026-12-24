@@ -88,7 +88,12 @@ object FeatureDiagnostics {
     }
 
     fun isPrivateOrSpecialAddress(raw: String): Boolean {
-        val address = try { InetAddress.getByName(raw) } catch (_: Exception) { return false }
+        // Accept IP literals only. Never resolve hostnames from this offline analyzer.
+        val value = raw.trim()
+        val isV4Literal = value.matches(Regex("[0-9]{1,3}(\\\\.[0-9]{1,3}){3}"))
+        val isV6Literal = value.contains(':') && value.matches(Regex("[0-9a-fA-F:.%]+"))
+        if (!isV4Literal && !isV6Literal) return false
+        val address = try { InetAddress.getByName(value) } catch (_: Exception) { return false }
         if (address.isAnyLocalAddress || address.isLoopbackAddress ||
             address.isLinkLocalAddress || address.isSiteLocalAddress || address.isMulticastAddress) return true
         if (address is Inet4Address) {

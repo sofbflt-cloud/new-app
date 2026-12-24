@@ -63,10 +63,10 @@ class FeatureCenterActivity : AppCompatActivity() {
     private var installedApps: List<InstalledApp> = emptyList()
 
     private val isArabic: Boolean
-        get() = resources.configuration.locales[0].language == "ar"
+        get() = resources.configuration.locale.language == "ar"
 
     private val language: String
-        get() = resources.configuration.locales[0].language
+        get() = resources.configuration.locale.language
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)

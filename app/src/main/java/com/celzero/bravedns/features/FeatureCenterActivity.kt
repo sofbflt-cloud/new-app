@@ -127,6 +127,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         addRulesCard()
         addSimulatorCard()
         addAssistantCard()
+        addPrivacyToolsCard()
         addExportCard()
         addDemoCard()
         addIdentityCard()
@@ -443,6 +444,84 @@ class FeatureCenterActivity : AppCompatActivity() {
                     "\nConflits évidents de même portée : " + conflicts +
                     "\nConseil : vérifiez les conflits avant activation."
             )
+        })
+        root.addFull(card)
+    }
+
+    private fun addPrivacyToolsCard() {
+        val card = newCard()
+        addText(card, tr("فاحص الخصوصية ومخاطر النطاقات", "Privacy and domain risk inspector", "Inspecteur de confidentialité et de risque"), 18f, true)
+
+        val permissionsOutput = addText(
+            card,
+            tr("اختر تطبيقاً لفحص الأذونات الحساسة التي يعلنها.", "Select an app to inspect its declared sensitive permissions.", "Choisissez une application pour examiner ses permissions sensibles déclarées."),
+            13f,
+            false,
+            resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY)
+        )
+        card.addFull(actionButton(
+            tr("فحص أذونات التطبيق المحدد", "Inspect selected app permissions", "Examiner les permissions de l'application"),
+            Color.rgb(2, 132, 199)
+        ) {
+            val app = selectedApp()
+            if (app == null) {
+                permissionsOutput.text = tr("لا يوجد تطبيق محدد.", "No app selected.", "Aucune application sélectionnée.")
+            } else {
+                val findings = AppPrivacyInspector.inspect(this, app.packageName)
+                permissionsOutput.text = if (findings.isEmpty()) {
+                    tr(
+                        "لم تُكتشف أذونات حساسة ضمن القائمة المتاحة. هذا الفحص لا يكشف SDK المتتبعات أو السلوك المخفي.",
+                        "No sensitive permissions were found in the available manifest. This does not inspect embedded trackers or hidden behavior.",
+                        "Aucune permission sensible trouvée dans le manifeste disponible. Cela ne détecte pas les SDK de suivi ni les comportements cachés."
+                    )
+                } else {
+                    app.label + "\n" + findings.joinToString("\n") {
+                        (if (it.granted) "● " else "○ ") + it.category + " — " + it.permission
+                    }
+                }
+            }
+        })
+
+        val domainInput = editText(tr("النطاق المراد تقييمه", "Domain to assess", "Domaine à évaluer"))
+        card.addFull(domainInput)
+        val riskOutput = addText(card, "", 13f, false, resolveColor(android.R.attr.textColorPrimary, Color.BLACK))
+        card.addFull(actionButton(
+            tr("تقييم الأدلة المحلية", "Assess local evidence", "Évaluer les indices locaux"),
+            Color.rgb(124, 58, 237)
+        ) {
+            val domain = FeatureDiagnostics.normalizeDomain(domainInput.text.toString())
+            if (domain == null) {
+                riskOutput.text = tr("أدخل نطاقاً صالحاً أولاً.", "Enter a valid domain first.", "Saisissez d'abord un domaine valide.")
+            } else {
+                val localBlock = FeaturePolicyBridge.rules().any {
+                    it.enabled &&
+                        it.action == PolicyAction.BLOCK &&
+                        it.condition.domain?.let { ruleDomain ->
+                            domain == ruleDomain || domain.endsWith("." + ruleDomain)
+                        } == true
+                }
+                val report = LocalDomainRiskAnalyzer.assess(
+                    DomainRiskEvidence(manuallyBlocked = localBlock)
+                )
+                riskOutput.text =
+                    tr("الدرجة: ", "Score: ", "Score : ") + report.score + "/100 · " + report.band.name +
+                        "\n" + report.evidence.joinToString("\n") +
+                        "\n" + report.recommendations.joinToString("\n") +
+                        "\n" + tr(
+                            "يعتمد التقييم على الأدلة المحلية المدخلة فقط، ولا يمثل فحص سمعة عبر الإنترنت.",
+                            "This score uses supplied local evidence only; it is not an online reputation check.",
+                            "Ce score repose uniquement sur les indices locaux fournis ; il ne s'agit pas d'une vérification en ligne."
+                        )
+            }
+        })
+
+        val redactionOutput = addText(card, "", 12f, false, resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY))
+        card.addFull(actionButton(
+            tr("معاينة تمويه السجل", "Preview log redaction", "Prévisualiser le masquage des journaux"),
+            Color.rgb(71, 85, 105)
+        ) {
+            val sample = "uid=12345 host=tracker.example.com dst=192.168.1.25"
+            redactionOutput.text = LocalLogRedactor.redact(sample, RedactionMode.STRICT)
         })
         root.addFull(card)
     }

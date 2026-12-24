@@ -169,7 +169,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 }
             }
         }
-        addFull(card, toggle)
+        card.addFull(toggle)
         root.addFull(card)
     }
 
@@ -188,7 +188,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 }
             }
         }
-        addFull(card, button)
+        card.addFull(button)
         addText(card,
             tr("الوضع المبسط يعرض الخيارات الأساسية. الوضع المحترف يكشف شروط الشبكة والجدولة والطاقة.",
                 "Beginner mode shows essential controls. Expert mode reveals network, schedule, and power conditions.",
@@ -211,10 +211,10 @@ class FeatureCenterActivity : AppCompatActivity() {
             listOf(tr("لم يتم العثور على تطبيقات", "No apps found", "Aucune application trouvée"))
         } else installedApps.map { it.toString() }
         appSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appLabels)
-        addFull(card, appSpinner)
+        card.addFull(appSpinner)
 
         domainInput = editText(tr("النطاق اختياري مثال: ads.example.com", "Optional domain, e.g. ads.example.com", "Domaine facultatif, ex. ads.example.com"))
-        addFull(card, domainInput)
+        card.addFull(domainInput)
 
         actionSpinner = Spinner(this).apply {
             adapter = ArrayAdapter(
@@ -223,7 +223,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 listOf(tr("حظر", "Block", "Bloquer"), tr("سماح", "Allow", "Autoriser"))
             )
         }
-        addFull(card, actionSpinner)
+        card.addFull(actionSpinner)
 
         advancedContainer = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -237,37 +237,37 @@ class FeatureCenterActivity : AppCompatActivity() {
             )
         }
         addText(advancedContainer, tr("نوع الشبكة", "Network type", "Type de réseau"), 14f, true)
-        addFull(advancedContainer, networkSpinner)
+        advancedContainer.addFull(networkSpinner)
         ssidInput = editText(tr("اسم شبكة Wi-Fi (اختياري)", "Wi-Fi SSID (optional)", "SSID Wi-Fi (facultatif)"))
-        addFull(advancedContainer, ssidInput)
+        advancedContainer.addFull(ssidInput)
         startTimeInput = editText(tr("وقت البداية HH:mm (اختياري)", "Start time HH:mm (optional)", "Heure de début HH:mm (facultatif)"))
         endTimeInput = editText(tr("وقت النهاية HH:mm (اختياري)", "End time HH:mm (optional)", "Heure de fin HH:mm (facultatif)"))
-        addFull(advancedContainer, startTimeInput)
-        addFull(advancedContainer, endTimeInput)
+        advancedContainer.addFull(startTimeInput)
+        advancedContainer.addFull(endTimeInput)
         batteryInput = editText(tr("حد البطارية % (مثال 20)", "Battery threshold % (e.g. 20)", "Seuil de batterie % (ex. 20)"))
         batteryInput.inputType = android.text.InputType.TYPE_CLASS_NUMBER
-        addFull(advancedContainer, batteryInput)
+        advancedContainer.addFull(batteryInput)
         backgroundSwitch = Switch(this).apply {
             text = tr("تطبيق القاعدة في الخلفية فقط", "Apply rule only in background", "Appliquer uniquement en arrière-plan")
         }
         powerSaveSwitch = Switch(this).apply {
             text = tr("عند تفعيل توفير الطاقة", "When battery saver is enabled", "Lorsque l'économiseur de batterie est activé")
         }
-        addFull(advancedContainer, backgroundSwitch)
-        addFull(advancedContainer, powerSaveSwitch)
-        addFull(card, advancedContainer)
+        advancedContainer.addFull(backgroundSwitch)
+        advancedContainer.addFull(powerSaveSwitch)
+        card.addFull(advancedContainer)
 
         val addButton = actionButton(
             tr("＋ إضافة القاعدة", "＋ Add rule", "＋ Ajouter la règle"),
             Color.rgb(22, 101, 52)
         ) { createRule() }
-        addFull(card, addButton)
+        card.addFull(addButton)
 
         val exceptionButton = actionButton(
             tr("السماح مؤقتاً لمدة 15 دقيقة", "Temporary allow for 15 minutes", "Autoriser temporairement pendant 15 minutes"),
             Color.rgb(37, 99, 235)
         ) { addTemporaryException() }
-        addFull(card, exceptionButton)
+        card.addFull(exceptionButton)
 
         root.addFull(card)
     }
@@ -276,7 +276,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         val card = newCard()
         addText(card, tr("مجموعات التطبيقات", "Application groups", "Groupes d'applications"), 18f, true)
         val name = editText(tr("اسم المجموعة مثال: العمل", "Group name, e.g. Work", "Nom du groupe, ex. Travail"))
-        addFull(card, name)
+        card.addFull(name)
         val button = actionButton(
             tr("إنشاء مجموعة للتطبيق المحدد", "Create group for selected app", "Créer un groupe pour l'application sélectionnée"),
             Color.rgb(124, 58, 237)
@@ -292,7 +292,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 showToast(tr("تم حفظ المجموعة محلياً", "Group saved locally", "Groupe enregistré localement"))
             }
         }
-        addFull(card, button)
+        card.addFull(button)
         val groupList = FeaturePolicyBridge.groups()
         addText(card, groupList.joinToString("\n") { "• " + it.name + " (" + it.appIds.size + ")" }
             .ifBlank { tr("لا توجد مجموعات بعد", "No groups yet", "Aucun groupe pour le moment") },
@@ -304,7 +304,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         val card = newCard()
         addText(card, tr("ملفات الحماية", "Protection profiles", "Profils de protection"), 18f, true)
         val name = editText(tr("اسم الملف مثال: المنزل", "Profile name, e.g. Home", "Nom du profil, ex. Maison"))
-        addFull(card, name)
+        card.addFull(name)
         val create = actionButton(
             tr("حفظ وتفعيل ملف جديد", "Save and activate profile", "Enregistrer et activer le profil"),
             Color.rgb(2, 132, 199)
@@ -321,9 +321,9 @@ class FeatureCenterActivity : AppCompatActivity() {
                 refreshRules()
             }
         }
-        addFull(card, create)
+        card.addFull(create)
         profileSpinner = Spinner(this)
-        addFull(card, profileSpinner)
+        card.addFull(profileSpinner)
         val controls = LinearLayout(this).apply { orientation = LinearLayout.HORIZONTAL }
         controls.addView(actionButton(tr("تفعيل", "Activate", "Activer"), Color.rgb(14, 116, 144)) {
             val profiles = FeaturePolicyBridge.profiles()
@@ -339,7 +339,7 @@ class FeatureCenterActivity : AppCompatActivity() {
             refreshRules()
             showToast(tr("تم الرجوع للقواعد العامة", "Global rules restored", "Règles globales restaurées"))
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
-        addFull(card, controls)
+        card.addFull(controls)
         root.addFull(card)
     }
 
@@ -359,7 +359,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         val card = newCard()
         addText(card, tr("القواعد المحفوظة", "Saved rules", "Règles enregistrées"), 18f, true)
         rulesContainer = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        addFull(card, rulesContainer)
+        card.addFull(rulesContainer)
         root.addFull(card)
     }
 
@@ -400,7 +400,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         val card = newCard()
         addText(card, tr("اختبار القواعد قبل الاعتماد", "Preview a rule decision", "Prévisualiser une décision"), 18f, true)
         val domain = editText(tr("النطاق المراد اختباره", "Domain to test", "Domaine à tester"))
-        addFull(card, domain)
+        card.addFull(domain)
         val button = actionButton(tr("محاكاة القرار", "Simulate decision", "Simuler la décision"), Color.rgb(14, 116, 144)) {
             val app = selectedApp()
             val value = domain.text.toString().trim()
@@ -414,7 +414,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                     "\n" + tr("التعارضات: ", "Conflicts: ", "Conflits : ") + result.conflictingRuleIds.size
             }
         }
-        addFull(card, button)
+        card.addFull(button)
         root.addFull(card)
     }
 
@@ -427,7 +427,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 "Analyse uniquement les règles locales. Aucun journal ni domaine n'est envoyé à un service externe."),
             13f, false, resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY))
         assistantOutput = addText(card, "", 13f, false, resolveColor(android.R.attr.textColorPrimary, Color.BLACK))
-        addFull(card, actionButton(tr("تحليل القواعد", "Analyze rules", "Analyser les règles"), Color.rgb(124, 58, 237)) {
+        card.addFull(actionButton(tr("تحليل القواعد", "Analyze rules", "Analyser les règles"), Color.rgb(124, 58, 237)) {
             val rules = FeaturePolicyBridge.rules()
             val domains = rules.mapNotNull { it.condition.domain }.distinct()
             val conflicts = rules.groupBy { it.condition.appId to it.condition.domain }
@@ -477,7 +477,7 @@ class FeatureCenterActivity : AppCompatActivity() {
             }
             shareText("text/csv", FeatureExport.csv(rows))
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
-        addFull(card, buttons)
+        card.addFull(buttons)
         root.addFull(card)
     }
 
@@ -491,7 +491,7 @@ class FeatureCenterActivity : AppCompatActivity() {
                 demoOutput.visibility = if (checked) View.VISIBLE else View.GONE
             }
         }
-        addFull(card, toggle)
+        card.addFull(toggle)
         demoOutput = addText(card,
             tr("مثال تجريبي: تطبيق تجريبي ← analytics.example.test ← محجوب. هذه بيانات توضيحية ولا تُشغّل VPN ولا تغيّر القواعد.",
                 "Sample only: Demo app → analytics.example.test → blocked. This is illustrative data; it does not start VPN or change rules.",

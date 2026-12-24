@@ -108,8 +108,8 @@ object TunFirewallManager : KoinComponent {
                 return FirewallRuleset.RULE0
             }
 
-            // Emergency stop applies to all app traffic managed by this VPN.
-            // Rethink's own control traffic remains available so the user can restore service.
+            // Emergency stop covers traffic managed by this VPN; Rethink's own
+            // control traffic remains available for recovery.
             if (FeaturePolicyBridge.isEmergencyDnsBlockEnabled()) {
                 logd("firewall($connId): New-App emergency block")
                 return FirewallRuleset.RULE1
@@ -160,8 +160,8 @@ object TunFirewallManager : KoinComponent {
                 return appRuleset
             }
 
-            // New-App rules run after Rethink's existing explicit app blocks.
-            // Only BLOCK changes packet enforcement; ALLOW never bypasses upstream safety rules.
+            // Custom BLOCK decisions are enforced at packet level after upstream
+            // explicit app blocks. Custom ALLOW never bypasses upstream safeguards.
             val featureAction = FeaturePolicyBridge.connectionOverride(
                 uid = uid,
                 domain = params.connInfo.query,

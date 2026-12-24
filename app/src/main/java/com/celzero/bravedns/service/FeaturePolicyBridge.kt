@@ -11,6 +11,7 @@ import android.net.wifi.WifiInfo
 import android.os.BatteryManager
 import android.os.Build
 import android.os.PowerManager
+import android.os.SystemClock
 import com.celzero.bravedns.features.AppGroup
 import com.celzero.bravedns.features.FeaturePolicyStore
 import com.celzero.bravedns.features.FeatureRuleEngine
@@ -34,6 +35,18 @@ object FeaturePolicyBridge {
     @Volatile private var persistenceEnabled = true
     @Volatile var persistenceError: String? = null
         private set
+
+    private data class DeviceSnapshot(
+        val capturedAtElapsedMs: Long,
+        val network: com.celzero.bravedns.features.NetworkKind?,
+        val wifiSsid: String?,
+        val batteryPercent: Int?,
+        val charging: Boolean?,
+        val powerSaveEnabled: Boolean?,
+        val screenInteractive: Boolean?
+    )
+
+    @Volatile private var cachedDeviceSnapshot: DeviceSnapshot? = null
 
     @Synchronized
     fun initialize(context: Context) {
@@ -134,6 +147,74 @@ object FeaturePolicyBridge {
         }
     }
 
+    private fun readDeviceSnapshot(context: Context?): DeviceSnapshot {
+        val now = SystemClock.elapsedRealtime()
+        cachedDeviceSnapshot?.let { cached ->
+            if (now - cached.capturedAtElapsedMs < 2_000L) return cached
+        }
+
+        synchronized(this) {
+            cachedDeviceSnapshot?.let { cached ->
+                if (now - cached.capturedAtElapsedMs < 2_000L) return cached
+            }
+
+            val connectivity =
+                context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            val candidates = try {
+                connectivity?.allNetworks.orEmpty().mapNotNull { network ->
+                    val capabilities = connectivity?.getNetworkCapabilities(network)
+                        ?: return@mapNotNull null
+                    if (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+                    if (!capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+                    capabilities
+                }
+            } catch (_: SecurityException) {
+                emptyList()
+            }
+
+            val capabilities = candidates.firstOrNull {
+                it.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+            } ?: candidates.firstOrNull()
+
+            val networkKind = when {
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true ->
+                    com.celzero.bravedns.features.NetworkKind.WIFI
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true ->
+                    com.celzero.bravedns.features.NetworkKind.CELLULAR
+                capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true ->
+                    com.celzero.bravedns.features.NetworkKind.ETHERNET
+                capabilities == null -> null
+                else -> com.celzero.bravedns.features.NetworkKind.OTHER
+            }
+
+            val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                (capabilities?.transportInfo as? WifiInfo)?.ssid
+                    ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+                    ?.trim('"')
+            } else {
+                null
+            }
+
+            val battery = context?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
+            val batteryPercent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
+                ?.takeIf { it in 0..100 }
+            val power = context?.getSystemService(Context.POWER_SERVICE) as? PowerManager
+            val powerSave = try { power?.isPowerSaveMode } catch (_: Exception) { null }
+            val interactive = try { power?.isInteractive } catch (_: Exception) { null }
+            val charging = try { battery?.isCharging } catch (_: Exception) { null }
+
+            return DeviceSnapshot(
+                capturedAtElapsedMs = now,
+                network = networkKind,
+                wifiSsid = ssid,
+                batteryPercent = batteryPercent,
+                charging = charging,
+                powerSaveEnabled = powerSave,
+                screenInteractive = interactive
+            ).also { cachedDeviceSnapshot = it }
+        }
+    }
+
     private fun buildContext(
         domain: String?,
         ip: String?,
@@ -141,63 +222,22 @@ object FeaturePolicyBridge {
         isForeground: Boolean?,
         calendar: Calendar
     ): PolicyContext {
-        val context = appContext
-        val connectivity =
-            context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-
-        val candidates = try {
-            connectivity?.allNetworks.orEmpty().mapNotNull { network ->
-                val caps = connectivity?.getNetworkCapabilities(network) ?: return@mapNotNull null
-                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
-                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
-                network to caps
-            }
-        } catch (_: SecurityException) {
-            emptyList()
-        }
-
-        val selected = candidates.firstOrNull {
-            it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
-        } ?: candidates.firstOrNull()
-
-        val capabilities = selected?.second
-        val kind = when {
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> com.celzero.bravedns.features.NetworkKind.WIFI
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> com.celzero.bravedns.features.NetworkKind.CELLULAR
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> com.celzero.bravedns.features.NetworkKind.ETHERNET
-            capabilities == null -> null
-            else -> com.celzero.bravedns.features.NetworkKind.OTHER
-        }
-
-        val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            (capabilities?.transportInfo as? WifiInfo)?.ssid
-                ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
-                ?.trim('"')
-        } else {
-            null
-        }
-
-        val battery = context?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
-        val batteryPercent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
-            ?.takeIf { it in 0..100 }
-        val power = context?.getSystemService(Context.POWER_SERVICE) as? PowerManager
-        val powerSave = try { power?.isPowerSaveMode } catch (_: Exception) { null }
-        val interactive = try { power?.isInteractive } catch (_: Exception) { null }
-
+        val snapshot = readDeviceSnapshot(appContext)
         return PolicyContext(
             appId = uid.toString(),
             domain = domain,
             ip = ip,
-            network = kind,
-            wifiSsid = ssid,
-            charging = try { battery?.isCharging } catch (_: Exception) { null },
-            screenInteractive = interactive,
+            network = snapshot.network,
+            wifiSsid = snapshot.wifiSsid,
+            charging = snapshot.charging,
+            screenInteractive = snapshot.screenInteractive,
             minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE),
             dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK),
             target = null,
-            batteryPercent = batteryPercent,
-            powerSaveEnabled = powerSave,
+            batteryPercent = snapshot.batteryPercent,
+            powerSaveEnabled = snapshot.powerSaveEnabled,
             isForeground = isForeground
         )
     }
+
 }

@@ -41,6 +41,7 @@ data class PolicyRule(
     val notes: String = "",
     val createdAt: Long = System.currentTimeMillis(),
     val updatedAt: Long = createdAt,
+    val profileId: String? = null,
     val hitCount: Long = 0,
     val lastHitAt: Long? = null
 )
@@ -200,6 +201,7 @@ class FeatureRuleEngine {
         val matched = rules.values
             .filter {
                 it.enabled &&
+                    (it.profileId == null || it.profileId == activeProfile) &&
                     (activeProfile == null || it.target != PolicyTarget.PROFILE ||
                         it.id in (profiles[activeProfile]?.ruleIds ?: emptySet())) &&
                     (context.target == null || it.target == context.target ||

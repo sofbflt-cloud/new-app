@@ -1,0 +1,72 @@
+package com.celzero.bravedns.features
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class FeatureRuleEngineTest {
+    @Test fun higherPriorityRuleWinsAndReportsConflict() {
+        val engine = FeatureRuleEngine()
+        val broad = PolicyRule(name = "Block tracker", target = PolicyTarget.DOMAIN,
+            action = PolicyAction.BLOCK, priority = 50,
+            condition = RuleCondition(domain = "tracker.example"))
+        val override = PolicyRule(name = "Allow app", target = PolicyTarget.APPLICATION,
+            action = PolicyAction.ALLOW, priority = 100,
+            condition = RuleCondition(domain = "tracker.example", appId = "com.example.app"))
+        engine.upsert(broad)
+        engine.upsert(override)
+        val decision = engine.preview(PolicyContext(
+            appId = "com.example.app", domain = "cdn.tracker.example",
+            minuteOfDay = 500, dayOfWeek = 2
+        ))
+        assertEquals(PolicyAction.ALLOW, decision.action)
+        assertEquals(override.id, decision.matchedRuleId)
+        assertTrue(decision.conflictingRuleIds.contains(broad.id))
+    }
+
+    @Test fun temporaryExceptionExpiresAndIsScoped() {
+        val engine = FeatureRuleEngine()
+        val rule = engine.upsert(PolicyRule(name = "Block", target = PolicyTarget.APPLICATION,
+            action = PolicyAction.BLOCK, condition = RuleCondition(appId = "app")))
+        engine.addTemporaryException(TemporaryException(
+            appId = "app", expiresAt = System.currentTimeMillis() + 60_000, reason = "Test"
+        ))
+        val ctx = PolicyContext(appId = "app", minuteOfDay = 0, dayOfWeek = 1)
+        assertEquals(PolicyAction.ALLOW, engine.preview(ctx).action)
+        engine.activeExceptions(System.currentTimeMillis() + 120_000)
+        assertEquals(PolicyAction.BLOCK, engine.preview(ctx).action)
+        assertEquals(rule.id, engine.preview(ctx).matchedRuleId)
+    }
+
+    @Test fun failedAtomicUpdateRollsBack() {
+        val engine = FeatureRuleEngine()
+        val original = engine.upsert(PolicyRule(name = "Original", target = PolicyTarget.PROFILE,
+            action = PolicyAction.ALLOW))
+        try {
+            engine.applyAtomically(
+                changes = listOf(PolicyRule(name = "", target = PolicyTarget.PROFILE, action = PolicyAction.BLOCK)),
+                deleteIds = setOf(original.id)
+            )
+        } catch (_: IllegalArgumentException) {}
+        assertEquals(listOf(original.id), engine.allRules().map { it.id })
+    }
+
+    @Test fun domainNormalizationAndEndpointValidationAreStrict() {
+        assertEquals("example.com", FeatureDiagnostics.normalizeDomain("Example.COM."))
+        assertFalse(FeatureDiagnostics.isValidDomainName("bad..example"))
+        assertTrue(FeatureDiagnostics.validateEndpoint("https://dns.example/dns-query").valid)
+        assertFalse(FeatureDiagnostics.validateEndpoint("http://dns.example/dns-query").valid)
+        assertFalse(FeatureDiagnostics.validateEndpoint("https://user:pass@dns.example").valid)
+    }
+
+    @Test fun dnsRebindingIsFlaggedWithoutNetworkAccess() {
+        val assessment = FeatureDiagnostics.assessDnsResponse(
+            DnsResponseState.SUCCESS,
+            listOf(DnsAnswer("host.example", "192.168.1.5", 60)),
+            setOf("203.0.113.7")
+        )
+        assertTrue(assessment.issues.any { it.contains("rebinding") })
+        assertTrue(assessment.privateAddressAnswers.contains("192.168.1.5"))
+    }
+}

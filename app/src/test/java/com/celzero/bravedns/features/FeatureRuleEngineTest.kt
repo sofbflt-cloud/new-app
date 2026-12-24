@@ -131,4 +131,46 @@ class FeatureRuleEngineTest {
         assertEquals(PolicyAction.INHERIT, engine.preview(context.copy(isForeground = true)).action)
     }
 
+    @Test fun groupScopedRuleAppliesToAllGroupMembersOnly() {
+        val engine = FeatureRuleEngine()
+        val group = AppGroup(name = "Work", appIds = setOf("1001", "1002"))
+        engine.putGroup(group)
+        val rule = engine.upsert(
+            PolicyRule(
+                name = "Block work group domain",
+                target = PolicyTarget.DOMAIN,
+                action = PolicyAction.BLOCK,
+                condition = RuleCondition(groupId = group.id, domain = "telemetry.example")
+            )
+        )
+        val first = PolicyContext(
+            appId = "1001",
+            domain = "api.telemetry.example",
+            minuteOfDay = 500,
+            dayOfWeek = 2,
+            target = PolicyTarget.DOMAIN
+        )
+        val outside = first.copy(appId = "2001")
+        assertEquals(rule.id, engine.preview(first).matchedRuleId)
+        assertEquals(PolicyAction.BLOCK, engine.preview(first).action)
+        assertEquals(PolicyAction.INHERIT, engine.preview(outside).action)
+    }
+
+    @Test fun profileOnlyRulesNeverRunWithoutAnActiveProfile() {
+        val engine = FeatureRuleEngine()
+        val profile = engine.putProfile(PolicyProfile(name = "Travel"))
+        val rule = engine.upsert(
+            PolicyRule(
+                name = "Profile-only rule",
+                target = PolicyTarget.PROFILE,
+                action = PolicyAction.BLOCK
+            )
+        )
+        engine.putProfile(profile.copy(ruleIds = setOf(rule.id)))
+        val context = PolicyContext(minuteOfDay = 600, dayOfWeek = 3)
+        assertEquals(PolicyAction.INHERIT, engine.preview(context).action)
+        assertTrue(engine.activateProfile(profile.id))
+        assertEquals(rule.id, engine.preview(context).matchedRuleId)
+    }
+
 }

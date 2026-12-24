@@ -58,3 +58,5 @@ The following requested capabilities are not complete merely because their names
 - The automated workflow runs unit tests, Android lint, then builds assembleFdroidFullDebug and uploads the resulting APK as a short-lived GitHub Actions artifact.
 - A successful Gradle build is not proof of Android 14 device behavior. Real-device smoke tests are still required.
 - The debug APK is for testing; a production release requires the developer's release signing key, versioning, and final permission/privacy review.
+
+Preview-validation branch created from implementation/feature-foundation at commit 013cba5b28d786c12f2a90339ee152c12549e8b2. It exists only to run an independent CI build.

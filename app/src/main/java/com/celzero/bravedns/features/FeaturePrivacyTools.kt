@@ -8,7 +8,6 @@ import android.content.Context
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.os.Build
-import androidx.core.content.ContextCompat
 
 enum class RiskBand { LOW, GUARDED, HIGH, CRITICAL }
 
@@ -186,8 +185,7 @@ object AppPrivacyInspector {
             .mapNotNull { permission ->
                 val category = sensitiveCategories[permission] ?: return@mapNotNull null
                 val granted = try {
-                    ContextCompat.checkSelfPermission(context, permission) ==
-                        PackageManager.PERMISSION_GRANTED
+                    pm.checkPermission(permission, packageName) == PackageManager.PERMISSION_GRANTED
                 } catch (_: Exception) {
                     false
                 }

@@ -130,7 +130,7 @@ class HomeScreenSettingBottomSheet : BaseBottomSheetDialogFragment() {
 
         val button = MaterialButton(requireContext()).apply {
             tag = "new_app_feature_center"
-            text = when (resources.configuration.locales[0].language) {
+            text = when (resources.configuration.locale.language) {
                 "ar" -> "🛡️ مركز الحماية المتقدم"
                 "fr" -> "🛡️ Centre de protection avancée"
                 else -> "🛡️ Advanced protection centre"

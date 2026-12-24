@@ -1,0 +1,1 @@
+Firewall apps, gebruik WireGuard VPN, monitor netwerk, stop malware, wijzig DNS.

@@ -7,6 +7,8 @@ on:
       - ".github/workflows/import-and-build.yml"
       - "app/src/main/java/com/celzero/bravedns/features/**"
       - "app/src/test/java/com/celzero/bravedns/features/**"
+      - "app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt"
+      - "app/src/main/java/com/celzero/bravedns/service/DomainRulesManager.kt"
 
 permissions:
   contents: write

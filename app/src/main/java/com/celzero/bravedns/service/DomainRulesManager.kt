@@ -223,6 +223,12 @@ object DomainRulesManager : KoinComponent {
     fun status(d: String, uid: Int): Status {
         val st = elapsedRealtime()
         val domain = d.lowercase(Locale.ROOT)
+        // New-App policy decisions are evaluated before the original domain trie.
+        when (FeaturePolicyBridge.domainOverride(domain, uid)) {
+            com.celzero.bravedns.features.PolicyAction.BLOCK -> return Status.BLOCK
+            com.celzero.bravedns.features.PolicyAction.ALLOW -> return Status.TRUST
+            else -> Unit
+        }
         // check if the domain is added in custom domain list
         when (val rule = getDomainRule(domain, uid)) {
             Status.TRUST -> {

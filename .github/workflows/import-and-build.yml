@@ -62,8 +62,6 @@ jobs:
             --exclude='app/src/main/java/com/celzero/bravedns/features/' \
             --exclude='app/src/test/java/com/celzero/bravedns/features/' \
             --exclude='app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt' \
-            --exclude='app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt' \
-            --exclude='app/src/main/java/com/celzero/bravedns/database/RethinkLogRepository.kt' \
             /tmp/rethink-upstream/ ./
 
           python3 scripts/apply-upstream-patches.py

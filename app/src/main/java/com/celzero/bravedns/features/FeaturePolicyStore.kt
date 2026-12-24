@@ -37,7 +37,7 @@ class FeaturePolicyStore(context: Context) {
             val ciphertext = envelope.copyOfRange(NONCE_BYTES, envelope.size)
             val cipher = Cipher.getInstance(TRANSFORMATION)
             cipher.init(Cipher.DECRYPT_MODE, getOrCreateKey(), GCMParameterSpec(TAG_BITS, nonce))
-            cipher.updateAAD(AAD)
+            cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
             gson.fromJson(String(cipher.doFinal(ciphertext), Charsets.UTF_8), FeatureRuleState::class.java)
                 ?: FeatureRuleState()
         } catch (e: Exception) {
@@ -53,7 +53,7 @@ class FeaturePolicyStore(context: Context) {
         val plaintext = gson.toJson(state).toByteArray(Charsets.UTF_8)
         val cipher = Cipher.getInstance(TRANSFORMATION)
         cipher.init(Cipher.ENCRYPT_MODE, getOrCreateKey())
-        cipher.updateAAD(AAD)
+        cipher.updateAAD(AAD.toByteArray(Charsets.UTF_8))
         val envelope = cipher.iv + cipher.doFinal(plaintext)
         check(prefs.edit().putString(KEY_STATE, Base64.encodeToString(envelope, Base64.NO_WRAP)).commit()) {
             "Could not persist local feature policy"

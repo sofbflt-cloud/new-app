@@ -29,6 +29,13 @@ import android.widget.TextView
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.lifecycleScope
+import com.celzero.bravedns.database.RethinkLogRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.koin.android.ext.android.inject
+import java.util.Calendar
 import com.celzero.bravedns.service.FeaturePolicyBridge
 import com.google.android.material.button.MaterialButton
 
@@ -38,6 +45,7 @@ import com.google.android.material.button.MaterialButton
  * actually routed through Rethink's VPN and does not change Android VPN ownership.
  */
 class FeatureCenterActivity : AppCompatActivity() {
+    private val rethinkLogRepository: RethinkLogRepository by inject()
     private data class InstalledApp(val label: String, val packageName: String, val uid: Int) {
         override fun toString(): String = label + " · " + packageName
     }
@@ -129,6 +137,7 @@ class FeatureCenterActivity : AppCompatActivity() {
         addSimulatorCard()
         addAssistantCard()
         addPrivacyToolsCard()
+        addTrafficUsageCard()
         addExportCard()
         addDemoCard()
         addIdentityCard()
@@ -558,6 +567,109 @@ class FeatureCenterActivity : AppCompatActivity() {
             redactionOutput.text = LocalLogRedactor.redact(sample, RedactionMode.STRICT)
         })
         root.addFull(card)
+    }
+
+    private fun addTrafficUsageCard() {
+        val card = newCard()
+        addText(
+            card,
+            tr("استهلاك البيانات لكل تطبيق", "Per-app data usage", "Utilisation des données par application"),
+            18f,
+            true
+        )
+        addText(
+            card,
+            tr(
+                "يجمع الرفع والتنزيل من سجلات اتصالات Rethink المحلية للتطبيق المحدد.",
+                "Upload and download totals are aggregated from Rethink's local connection records for the selected app.",
+                "Les volumes envoyés et reçus sont calculés à partir des journaux de connexions locaux de Rethink."
+            ),
+            13f,
+            false,
+            resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY)
+        )
+
+        val periodSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@FeatureCenterActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf(
+                    tr("اليوم", "Today", "Aujourd'hui"),
+                    tr("هذا الأسبوع", "This week", "Cette semaine"),
+                    tr("هذا الشهر", "This month", "Ce mois-ci")
+                )
+            )
+        }
+        card.addFull(periodSpinner)
+        val output = addText(
+            card,
+            tr("اختر التطبيق والفترة لعرض الإحصاءات.", "Select an app and period to view usage.", "Choisissez une application et une période pour afficher l'utilisation."),
+            13f,
+            false,
+            resolveColor(android.R.attr.textColorPrimary, Color.BLACK)
+        )
+        card.addFull(actionButton(
+            tr("حساب الاستهلاك", "Calculate usage", "Calculer l'utilisation"),
+            Color.rgb(2, 132, 199)
+        ) {
+            val app = selectedApp()
+            if (app == null) {
+                output.text = tr("اختر تطبيقاً أولاً.", "Select an app first.", "Choisissez d'abord une application.")
+            } else {
+                val now = System.currentTimeMillis()
+                val calendar = Calendar.getInstance().apply {
+                    timeInMillis = now
+                    set(Calendar.HOUR_OF_DAY, 0)
+                    set(Calendar.MINUTE, 0)
+                    set(Calendar.SECOND, 0)
+                    set(Calendar.MILLISECOND, 0)
+                    when (periodSpinner.selectedItemPosition) {
+                        1 -> set(Calendar.DAY_OF_WEEK, firstDayOfWeek)
+                        2 -> set(Calendar.DAY_OF_MONTH, 1)
+                    }
+                }
+                val from = calendar.timeInMillis
+                output.text = tr("جارٍ حساب السجلات المحلية…", "Calculating local records…", "Calcul des journaux locaux…")
+                lifecycleScope.launch {
+                    val result = withContext(Dispatchers.IO) {
+                        runCatching {
+                            rethinkLogRepository.getDataUsageForUid(app.uid, from, now)
+                        }
+                    }
+                    result.onSuccess { usage ->
+                        val upload = usage?.uploadBytes ?: 0L
+                        val download = usage?.downloadBytes ?: 0L
+                        output.text =
+                            app.label + "\n" +
+                                tr("رفع: ", "Upload: ", "Envoyé : ") + formatBytes(upload) + "\n" +
+                                tr("تنزيل: ", "Download: ", "Reçu : ") + formatBytes(download) + "\n" +
+                                tr("الإجمالي: ", "Total: ", "Total : ") + formatBytes(upload + download) + "\n" +
+                                tr(
+                                    "النتائج من الاتصالات المسجلة فقط؛ قد تختلف عن عداد النظام إذا لم تكن كل حركة التطبيق تحت مراقبة Rethink.",
+                                    "Based on recorded connections only; may differ from Android's system counter when some app traffic is outside Rethink.",
+                                    "Basé uniquement sur les connexions enregistrées ; peut différer du compteur Android si une partie du trafic échappe à Rethink."
+                                )
+                    }.onFailure { error ->
+                        output.text = tr("تعذر قراءة السجلات: ", "Could not read local logs: ", "Impossible de lire les journaux : ") +
+                            (error.message ?: "Unknown error")
+                    }
+                }
+            }
+        })
+        root.addFull(card)
+    }
+
+    private fun formatBytes(bytes: Long): String {
+        if (bytes < 1024L) return "$bytes B"
+        val units = listOf("KB", "MB", "GB", "TB")
+        var value = bytes.toDouble()
+        var unit = "B"
+        for (next in units) {
+            value /= 1024.0
+            unit = next
+            if (value < 1024.0 || next == "TB") break
+        }
+        return String.format(java.util.Locale.ROOT, "%.2f %s", value, unit)
     }
 
     private fun addExportCard() {

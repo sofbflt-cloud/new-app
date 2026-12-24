@@ -102,7 +102,45 @@ def main() -> int:
     )
     apply(firewall_path, app_rule_anchor, app_rule_patch, "connect custom packet rules")
 
-    # 5) Make the control centre reachable from the home settings bottom sheet.
+    # 5) Add a UID-scoped aggregate query to the original Rethink connection-log DAO.
+    dao_path = "app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt"
+    dao_anchor = (
+        "    @Query(\n"
+        "        \\"SELECT uid, SUM(uploadBytes) AS uploadBytes, SUM(downloadBytes) AS downloadBytes FROM RethinkLog where timeStamp >= :fromTime and timeStamp <= :toTime\\"\n"
+        "    )\n"
+        "    fun getDataUsage(fromTime: Long, toTime: Long): DataUsage?\n\n"
+    )
+    dao_patch = dao_anchor + (
+        "    @Query(\n"
+        "        \\"SELECT :uid AS uid, COALESCE(SUM(uploadBytes), 0) AS uploadBytes, COALESCE(SUM(downloadBytes), 0) AS downloadBytes FROM RethinkLog WHERE uid = :uid AND timeStamp >= :fromTime AND timeStamp < :toTime\\"\n"
+        "    )\n"
+        "    suspend fun getDataUsageForUid(uid: Int, fromTime: Long, toTime: Long): DataUsage?\n\n"
+    )
+    dao_text = (ROOT / dao_path).read_text(encoding="utf-8")
+    if "getDataUsageForUid(" in dao_text:
+        print("[skip] add per-app data query: already applied")
+    else:
+        apply(dao_path, dao_anchor, dao_patch, "add per-app data query")
+
+    # 6) Expose the aggregation through the existing repository.
+    repository_path = "app/src/main/java/com/celzero/bravedns/database/RethinkLogRepository.kt"
+    repository_anchor = (
+        "    fun getDataUsage(from: Long, to: Long): DataUsage? {\n"
+        "        return logDao.getDataUsage(from, to)\n"
+        "    }\n\n"
+    )
+    repository_patch = repository_anchor + (
+        "    suspend fun getDataUsageForUid(uid: Int, from: Long, to: Long): DataUsage? {\n"
+        "        return logDao.getDataUsageForUid(uid, from, to)\n"
+        "    }\n\n"
+    )
+    repository_text = (ROOT / repository_path).read_text(encoding="utf-8")
+    if "getDataUsageForUid(" in repository_text:
+        print("[skip] expose per-app data query: already applied")
+    else:
+        apply(repository_path, repository_anchor, repository_patch, "expose per-app data query")
+
+    # 7) Make the control centre reachable from the home settings bottom sheet.
     sheet_path = "app/src/main/java/com/celzero/bravedns/ui/bottomsheet/HomeScreenSettingBottomSheet.kt"
     sheet_text = (ROOT / sheet_path).read_text(encoding="utf-8")
     imports = [

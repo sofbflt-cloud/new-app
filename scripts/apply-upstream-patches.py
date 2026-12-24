@@ -106,13 +106,13 @@ def main() -> int:
     dao_path = "app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt"
     dao_anchor = (
         "    @Query(\n"
-        "        \\"SELECT uid, SUM(uploadBytes) AS uploadBytes, SUM(downloadBytes) AS downloadBytes FROM RethinkLog where timeStamp >= :fromTime and timeStamp <= :toTime\\"\n"
+        "        \"SELECT uid, SUM(uploadBytes) AS uploadBytes, SUM(downloadBytes) AS downloadBytes FROM RethinkLog where timeStamp >= :fromTime and timeStamp <= :toTime\"\n"
         "    )\n"
         "    fun getDataUsage(fromTime: Long, toTime: Long): DataUsage?\n\n"
     )
     dao_patch = dao_anchor + (
         "    @Query(\n"
-        "        \\"SELECT :uid AS uid, COALESCE(SUM(uploadBytes), 0) AS uploadBytes, COALESCE(SUM(downloadBytes), 0) AS downloadBytes FROM RethinkLog WHERE uid = :uid AND timeStamp >= :fromTime AND timeStamp < :toTime\\"\n"
+        "        \"SELECT :uid AS uid, COALESCE(SUM(uploadBytes), 0) AS uploadBytes, COALESCE(SUM(downloadBytes), 0) AS downloadBytes FROM RethinkLog WHERE uid = :uid AND timeStamp >= :fromTime AND timeStamp < :toTime\"\n"
         "    )\n"
         "    suspend fun getDataUsageForUid(uid: Int, fromTime: Long, toTime: Long): DataUsage?\n\n"
     )

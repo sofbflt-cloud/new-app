@@ -56,7 +56,11 @@ def main() -> int:
         "        }\n"
         "        // check if the domain is added in custom domain list\n"
     )
-    apply(domain_path, domain_anchor, domain_patch, "connect domain policies")
+    domain_text = (ROOT / domain_path).read_text(encoding="utf-8")
+    if "FeaturePolicyBridge.domainOverride(domain, uid)" in domain_text:
+        print("[skip] connect domain policies: already applied")
+    else:
+        apply(domain_path, domain_anchor, domain_patch, "connect domain policies")
 
     # 4) Packet firewall: emergency stop blocks VPN-managed app flows; app rules run
     # after upstream explicit app blocks so custom ALLOW cannot weaken core safeguards.

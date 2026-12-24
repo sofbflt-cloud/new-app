@@ -61,6 +61,10 @@
         android:networkSecurityConfig="@xml/network_security_config"
         tools:ignore="ForegroundServicePermission">
 
+        <activity
+            android:name=".features.FeatureCenterActivity"
+            android:exported="false" />
+
         <service
             android:name=".service.BraveVPNService"
             android:exported="true"

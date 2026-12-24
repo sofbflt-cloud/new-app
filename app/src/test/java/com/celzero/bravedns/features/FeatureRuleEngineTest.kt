@@ -158,7 +158,8 @@ class FeatureRuleEngineTest {
 
     @Test fun profileOnlyRulesNeverRunWithoutAnActiveProfile() {
         val engine = FeatureRuleEngine()
-        val profile = engine.putProfile(PolicyProfile(name = "Travel"))
+        val profile = PolicyProfile(name = "Travel")
+        engine.putProfile(profile)
         val rule = engine.upsert(
             PolicyRule(
                 name = "Profile-only rule",

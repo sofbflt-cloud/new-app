@@ -303,7 +303,7 @@ class FeatureRuleEngine {
 
     private fun matches(c: RuleCondition, x: PolicyContext): Boolean {
         if (c.appId != null && c.appId != x.appId) return false
-        if (c.groupId != null && groups[c.groupId]?.appIds?.contains(x.appId) != true) return false
+        if (c.groupId != null && (x.appId == null || x.appId !in (groups[c.groupId]?.appIds ?: emptySet()))) return false
         if (c.domain != null && !domainMatches(c.domain, x.domain.orEmpty())) return false
         if (c.ipOrCidr != null && c.ipOrCidr != x.ip) return false
         if (c.network != null && c.network != x.network) return false

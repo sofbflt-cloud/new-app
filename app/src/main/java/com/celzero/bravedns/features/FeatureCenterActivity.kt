@@ -94,7 +94,7 @@ class FeatureCenterActivity : AppCompatActivity() {
             setPadding(dp(18), dp(20), dp(18), dp(28))
             layoutDirection = if (isArabic) View.LAYOUT_DIRECTION_RTL else View.LAYOUT_DIRECTION_LTR
         }
-        scroll.addView(root, ScrollView.LayoutParams(
+        scroll.addView(root, ViewGroup.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
         ))
@@ -135,42 +135,56 @@ class FeatureCenterActivity : AppCompatActivity() {
 
     private fun addEmergencyCard() {
         val card = newCard()
-        val title = addText(card,
+        addText(
+            card,
             tr("🛑 قطع اتصالات VPN الطارئ", "🛑 Emergency VPN traffic stop", "🛑 Arrêt d'urgence du trafic VPN"),
-            18f, true, Color.rgb(185, 28, 28))
-        val description = addText(card,
+            18f,
+            true,
+            Color.rgb(185, 28, 28)
+        )
+        addText(
+            card,
             tr(
                 "يحظر الاتصالات التي يديرها نفق Rethink. لا يوقف حركة التطبيقات المستثناة من VPN أو المسارات التي لا يديرها التطبيق.",
                 "Blocks app connections handled by the Rethink tunnel. It cannot stop traffic bypassing this VPN.",
                 "Bloque les connexions gérées par le tunnel Rethink. Ne bloque pas le trafic contournant ce VPN."
             ),
-            13f, false, resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY))
-        val toggle = Switch(this).apply {
+            13f,
+            false,
+            resolveColor(android.R.attr.textColorSecondary, Color.DKGRAY)
+        )
+
+        val emergencySwitch = Switch(this).apply {
             text = tr("تفعيل وضع الطوارئ", "Enable emergency stop", "Activer l'arrêt d'urgence")
             isChecked = FeaturePolicyBridge.isEmergencyDnsBlockEnabled()
-            setOnCheckedChangeListener { _, enabled ->
-                if (enabled) {
-                    AlertDialog.Builder(this@FeatureCenterActivity)
-                        .setTitle(tr("تأكيد قطع الاتصالات", "Confirm emergency stop", "Confirmer l'arrêt d'urgence"))
-                        .setMessage(tr(
+        }
+        emergencySwitch.setOnCheckedChangeListener { _, enabled ->
+            if (enabled) {
+                val dialog = AlertDialog.Builder(this@FeatureCenterActivity)
+                    .setTitle(tr("تأكيد قطع الاتصالات", "Confirm emergency stop", "Confirmer l'arrêt d'urgence"))
+                    .setMessage(
+                        tr(
                             "سيتم حظر حركة التطبيقات التي تمر عبر VPN الخاص بـ Rethink. هل تريد المتابعة؟",
                             "Traffic routed through Rethink's VPN will be blocked. Continue?",
-                            "Le trafic passant par le VPN Rethink sera bloqué. Continuer ?"))
-                        .setNegativeButton(tr("إلغاء", "Cancel", "Annuler")) { _, _ ->
-                            toggle.isChecked = false
-                        }
-                        .setPositiveButton(tr("حظر الآن", "Block now", "Bloquer")) { _, _ ->
-                            FeaturePolicyBridge.setEmergencyDnsBlock(true)
-                            showToast(tr("تم تفعيل حظر حركة VPN المُدارة", "Managed VPN traffic is blocked", "Le trafic VPN géré est bloqué"))
-                        }
-                        .show()
-                } else {
-                    FeaturePolicyBridge.setEmergencyDnsBlock(false)
-                    showToast(tr("تمت استعادة القواعد المعتادة", "Normal policy restored", "La politique normale est restaurée"))
-                }
+                            "Le trafic passant par le VPN Rethink sera bloqué. Continuer ?"
+                        )
+                    )
+                    .setNegativeButton(tr("إلغاء", "Cancel", "Annuler")) { _, _ ->
+                        emergencySwitch.isChecked = false
+                    }
+                    .setPositiveButton(tr("حظر الآن", "Block now", "Bloquer")) { _, _ ->
+                        FeaturePolicyBridge.setEmergencyDnsBlock(true)
+                        showToast(tr("تم تفعيل حظر حركة VPN المُدارة", "Managed VPN traffic is blocked", "Le trafic VPN géré est bloqué"))
+                    }
+                    .create()
+                dialog.setOnCancelListener { emergencySwitch.isChecked = false }
+                dialog.show()
+            } else {
+                FeaturePolicyBridge.setEmergencyDnsBlock(false)
+                showToast(tr("تمت استعادة القواعد المعتادة", "Normal policy restored", "La politique normale est restaurée"))
             }
         }
-        card.addFull(toggle)
+        card.addFull(emergencySwitch)
         root.addFull(card)
     }
 
@@ -730,7 +744,7 @@ class FeatureCenterActivity : AppCompatActivity() {
     private fun editText(hintText: String): EditText = EditText(this).apply {
         hint = hintText
         textSize = 14f
-        singleLine = true
+        setSingleLine(true)
         setPadding(dp(12), dp(8), dp(12), dp(8))
         setTextColor(resolveColor(android.R.attr.textColorPrimary, Color.BLACK))
     }

@@ -7,6 +7,8 @@ on:
       - ".github/workflows/import-and-build.yml"
       - "scripts/apply-upstream-patches.py"
       - "app/src/main/java/com/celzero/bravedns/features/**"
+      - "app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt"
+      - "app/src/main/java/com/celzero/bravedns/database/RethinkLogRepository.kt"
       - "app/src/test/java/com/celzero/bravedns/features/**"
       - "app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt"
       - "app/src/main/java/com/celzero/bravedns/service/DomainRulesManager.kt"
@@ -59,6 +61,8 @@ jobs:
             --exclude='app/src/main/java/com/celzero/bravedns/features/' \
             --exclude='app/src/test/java/com/celzero/bravedns/features/' \
             --exclude='app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt' \
+            --exclude='app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt' \
+            --exclude='app/src/main/java/com/celzero/bravedns/database/RethinkLogRepository.kt' \
             /tmp/rethink-upstream/ ./
 
           python3 scripts/apply-upstream-patches.py

@@ -58,7 +58,8 @@ data class PolicyContext(
     val charging: Boolean? = null,
     val screenInteractive: Boolean? = null,
     val minuteOfDay: Int,
-    val dayOfWeek: Int
+    val dayOfWeek: Int,
+    val target: PolicyTarget? = null
 )
 
 data class TemporaryException(
@@ -137,7 +138,7 @@ class FeatureRuleEngine {
             return@read PolicyDecision(PolicyAction.ALLOW, null, "Temporary exception: ${activeException.reason}")
         }
 
-        val matched = rules.values.filter { it.enabled && matches(it.condition, context) }.sortedWith(ruleOrder)
+        val matched = rules.values.filter { it.enabled && (context.target == null || it.target == context.target || it.target == PolicyTarget.APPLICATION || it.target == PolicyTarget.PROFILE) && matches(it.condition, context) }.sortedWith(ruleOrder)
         val winner = matched.firstOrNull()
         if (winner == null) return@read PolicyDecision(PolicyAction.INHERIT, null, "No matching custom rule")
         val conflicts = matched.drop(1).filter { it.action != winner.action }.map { it.id }

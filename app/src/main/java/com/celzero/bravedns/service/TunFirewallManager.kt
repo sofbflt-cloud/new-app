@@ -108,6 +108,13 @@ object TunFirewallManager : KoinComponent {
                 return FirewallRuleset.RULE0
             }
 
+            // Emergency stop applies to all app traffic managed by this VPN.
+            // Rethink's own control traffic remains available so the user can restore service.
+            if (FeaturePolicyBridge.isEmergencyDnsBlockEnabled()) {
+                logd("firewall($connId): New-App emergency block")
+                return FirewallRuleset.RULE1
+            }
+
             logd("firewall($connId): ${params.connInfo}")
             val uid = params.connInfo.uid
             val appStatus = FirewallManager.appStatus(uid)
@@ -151,6 +158,19 @@ object TunFirewallManager : KoinComponent {
             if (appRuleset != null) {
                 logd("firewall($connId): app blocked, $uid")
                 return appRuleset
+            }
+
+            // New-App rules run after Rethink's existing explicit app blocks.
+            // Only BLOCK changes packet enforcement; ALLOW never bypasses upstream safety rules.
+            val featureAction = FeaturePolicyBridge.connectionOverride(
+                uid = uid,
+                domain = params.connInfo.query,
+                ip = params.connInfo.destIP,
+                isForeground = FirewallManager.isAppForeground(uid, params.keyguardManager)
+            )
+            if (featureAction == com.celzero.bravedns.features.PolicyAction.BLOCK) {
+                logd("firewall($connId): New-App policy blocked, $uid")
+                return FirewallRuleset.RULE1
             }
 
             if (params.isLockdown && params.isAppPaused) {

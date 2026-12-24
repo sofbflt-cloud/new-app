@@ -1,0 +1,60 @@
+name: Build New-App F-Droid preview APK
+
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - ".github/workflows/build-preview-apk.yml"
+      - "app/src/main/java/com/celzero/bravedns/features/**"
+      - "app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt"
+      - "app/src/main/java/com/celzero/bravedns/service/DomainRulesManager.kt"
+      - "app/src/main/java/com/celzero/bravedns/service/TunFirewallManager.kt"
+      - "app/src/main/java/com/celzero/bravedns/RethinkDnsApplication.kt"
+      - "app/src/main/java/com/celzero/bravedns/ui/bottomsheet/HomeScreenSettingBottomSheet.kt"
+      - "app/src/main/java/com/celzero/bravedns/database/RethinkLogDao.kt"
+      - "app/src/main/java/com/celzero/bravedns/database/RethinkLogRepository.kt"
+      - "app/src/main/AndroidManifest.xml"
+      - "gradle/lib.toml"
+      - "gradle.properties"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: new-app-preview-apk-\${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build-preview:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - name: Checkout preview branch
+        uses: actions/checkout@v4
+        with:
+          ref: \${{ github.ref }}
+          fetch-depth: 0
+
+      - name: Set up Java 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+          cache: gradle
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Verify and re-apply idempotent New-App patches
+        run: python3 scripts/apply-upstream-patches.py
+
+      - name: Build F-Droid debug APK
+        run: ./gradlew --no-daemon assembleFdroidFullDebug
+
+      - name: Upload debug APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: new-app-rethink-fdroid-debug-preview
+          path: app/build/outputs/apk/fdroid/full/debug/*.apk
+          if-no-files-found: error
+          retention-days: 14

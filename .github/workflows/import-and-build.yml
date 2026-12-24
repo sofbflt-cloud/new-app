@@ -20,7 +20,7 @@ permissions:
   contents: write
 
 concurrency:
-  group: new-app-import-build-\${{ github.ref }}
+  group: new-app-import-build-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -32,19 +32,19 @@ jobs:
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: \${{ github.ref }}
+          ref: ${{ github.ref }}
 
       - name: Import official Rethink source and re-apply New-App integrations
         shell: bash
         run: |
           set -euo pipefail
-          if [[ "\${GITHUB_REF_TYPE}" != "branch" ]]; then
+          if [[ "${GITHUB_REF_TYPE}" != "branch" ]]; then
             echo "This workflow must run on a branch ref."
             exit 1
           fi
 
-          branch="\${GITHUB_REF_NAME}"
-          git fetch origin "\${branch}"
+          branch="${GITHUB_REF_NAME}"
+          git fetch origin "${branch}"
           git rebase FETCH_HEAD
 
           rm -rf /tmp/rethink-upstream
@@ -68,7 +68,7 @@ jobs:
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "Sync upstream Rethink and reapply New-App integrations"
-            git push origin "HEAD:\${branch}"
+            git push origin "HEAD:${branch}"
           else
             echo "Upstream source is synchronized and New-App patches are current."
           fi

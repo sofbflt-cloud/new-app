@@ -30,6 +30,7 @@ import androidx.lifecycle.lifecycleScope
 import android.view.animation.Animation
 import android.view.animation.RotateAnimation
 import android.widget.Toast
+import android.widget.LinearLayout
 import com.celzero.bravedns.R
 import com.celzero.bravedns.data.AppConfig
 import com.celzero.bravedns.database.EventSource
@@ -41,6 +42,8 @@ import com.celzero.bravedns.rpnproxy.RpnProxyManager
 import com.celzero.bravedns.service.EventLogger
 import com.celzero.bravedns.service.PersistentState
 import com.celzero.bravedns.service.VpnController
+import com.celzero.bravedns.features.FeatureCenterActivity
+import com.google.android.material.button.MaterialButton
 import com.celzero.bravedns.ui.activity.ProxySettingsActivity
 import com.celzero.bravedns.ui.activity.WgMainActivity
 import com.celzero.bravedns.util.Constants.Companion.INIT_TIME_MS
@@ -109,6 +112,44 @@ class HomeScreenSettingBottomSheet : BaseBottomSheetDialogFragment() {
         updateUptime()
         addAnimation()
         initializeClickListeners()
+        addNewAppFeatureEntry()
+    }
+
+    private fun addNewAppFeatureEntry() {
+        var current: View? = b.bsHomeScreenConnectedStatus
+        var host: LinearLayout? = null
+        while (current != null) {
+            if (current is LinearLayout && current.orientation == LinearLayout.VERTICAL) {
+                host = current
+                break
+            }
+            current = current.parent as? View
+        }
+        val container = host ?: return
+        if (container.findViewWithTag<View>("new_app_feature_center") != null) return
+
+        val button = MaterialButton(requireContext()).apply {
+            tag = "new_app_feature_center"
+            text = when (resources.configuration.locales[0].language) {
+                "ar" -> "🛡️ مركز الحماية المتقدم"
+                "fr" -> "🛡️ Centre de protection avancée"
+                else -> "🛡️ Advanced protection centre"
+            }
+            isAllCaps = false
+            setOnClickListener {
+                startActivity(Intent(requireContext(), FeatureCenterActivity::class.java))
+                dismissAllowingStateLoss()
+            }
+        }
+        container.addView(
+            button,
+            LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = (8 * resources.displayMetrics.density).toInt()
+            }
+        )
     }
 
     private fun addAnimation() {

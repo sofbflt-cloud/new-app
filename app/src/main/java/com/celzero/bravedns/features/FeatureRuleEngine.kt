@@ -9,13 +9,6 @@ import java.util.concurrent.locks.ReentrantReadWriteLock
 import kotlin.concurrent.read
 import kotlin.concurrent.write
 
-/**
- * Local-first rule workspace used by the advanced policy layer.
- *
- * This engine is deliberately independent from Android services. Callers must
- * translate a decision into the existing Rethink firewall/DNS managers; it
- * never claims to enforce a packet rule by itself.
- */
 enum class PolicyAction { ALLOW, BLOCK, ROUTE, INHERIT }
 enum class PolicyTarget { APPLICATION, DOMAIN, IP, NETWORK, PROFILE }
 enum class NetworkKind { WIFI, CELLULAR, ETHERNET, VPN, OTHER }
@@ -30,7 +23,10 @@ data class RuleCondition(
     val screenInteractive: Boolean? = null,
     val startMinuteLocal: Int? = null,
     val endMinuteLocal: Int? = null,
-    val daysOfWeek: Set<Int> = emptySet()
+    val daysOfWeek: Set<Int> = emptySet(),
+    val batteryPercentAtOrBelow: Int? = null,
+    val powerSaveEnabled: Boolean? = null,
+    val backgroundOnly: Boolean? = null
 )
 
 data class PolicyRule(
@@ -59,7 +55,10 @@ data class PolicyContext(
     val screenInteractive: Boolean? = null,
     val minuteOfDay: Int,
     val dayOfWeek: Int,
-    val target: PolicyTarget? = null
+    val target: PolicyTarget? = null,
+    val batteryPercent: Int? = null,
+    val powerSaveEnabled: Boolean? = null,
+    val isForeground: Boolean? = null
 )
 
 data class TemporaryException(
@@ -77,6 +76,31 @@ data class PolicySnapshot(
     val label: String
 )
 
+data class AppGroup(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val appIds: Set<String> = emptySet(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class PolicyProfile(
+    val id: String = UUID.randomUUID().toString(),
+    val name: String,
+    val description: String = "",
+    val ruleIds: Set<String> = emptySet(),
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+data class FeatureRuleState(
+    val rules: List<PolicyRule> = emptyList(),
+    val exceptions: List<TemporaryException> = emptyList(),
+    val snapshots: List<PolicySnapshot> = emptyList(),
+    val groups: List<AppGroup> = emptyList(),
+    val profiles: List<PolicyProfile> = emptyList(),
+    val activeProfileId: String? = null,
+    val emergencyDnsBlock: Boolean = false
+)
+
 data class PolicyDecision(
     val action: PolicyAction,
     val matchedRuleId: String?,
@@ -89,8 +113,43 @@ class FeatureRuleEngine {
     private val rules = linkedMapOf<String, PolicyRule>()
     private val exceptions = linkedMapOf<String, TemporaryException>()
     private val snapshots = ArrayDeque<PolicySnapshot>()
+    private val groups = linkedMapOf<String, AppGroup>()
+    private val profiles = linkedMapOf<String, PolicyProfile>()
+    private var activeProfileId: String? = null
+    private var emergencyDnsBlock: Boolean = false
 
     fun allRules(): List<PolicyRule> = lock.read { rules.values.sortedWith(ruleOrder) }
+    fun allGroups(): List<AppGroup> = lock.read { groups.values.toList() }
+    fun allProfiles(): List<PolicyProfile> = lock.read { profiles.values.toList() }
+    fun activeProfile(): PolicyProfile? = lock.read { activeProfileId?.let(profiles::get) }
+    fun isEmergencyDnsBlockEnabled(): Boolean = lock.read { emergencyDnsBlock }
+
+    fun exportState(): FeatureRuleState = lock.read {
+        FeatureRuleState(
+            rules = rules.values.toList(),
+            exceptions = exceptions.values.toList(),
+            snapshots = snapshots.toList(),
+            groups = groups.values.toList(),
+            profiles = profiles.values.toList(),
+            activeProfileId = activeProfileId,
+            emergencyDnsBlock = emergencyDnsBlock
+        )
+    }
+
+    fun restoreState(state: FeatureRuleState) = lock.write {
+        rules.clear()
+        exceptions.clear()
+        snapshots.clear()
+        groups.clear()
+        profiles.clear()
+        state.rules.filter { it.name.isNotBlank() && it.priority in 0..10000 }.forEach { rules[it.id] = it }
+        state.exceptions.filter { it.expiresAt > System.currentTimeMillis() }.forEach { exceptions[it.id] = it }
+        state.snapshots.takeLast(20).forEach(snapshots::addLast)
+        state.groups.filter { it.name.isNotBlank() }.forEach { groups[it.id] = it }
+        state.profiles.filter { it.name.isNotBlank() }.forEach { profiles[it.id] = it }
+        activeProfileId = state.activeProfileId?.takeIf(profiles::containsKey)
+        emergencyDnsBlock = state.emergencyDnsBlock
+    }
 
     fun upsert(rule: PolicyRule): PolicyRule = lock.write {
         val normalized = rule.copy(
@@ -99,27 +158,22 @@ class FeatureRuleEngine {
             notes = rule.notes.trim(),
             updatedAt = System.currentTimeMillis()
         )
-        require(normalized.name.isNotBlank()) { "Rule name cannot be empty" }
-        require(normalized.priority in 0..10000) { "Priority must be between 0 and 10000" }
-        require(normalized.condition.startMinuteLocal == null || normalized.condition.startMinuteLocal in 0..1439)
-        require(normalized.condition.endMinuteLocal == null || normalized.condition.endMinuteLocal in 0..1439)
+        validate(normalized)
         rules[normalized.id] = normalized
         normalized
     }
 
-    fun remove(ruleId: String): Boolean = lock.write { rules.remove(ruleId) != null }
+    fun remove(ruleId: String): Boolean = lock.write {
+        val removed = rules.remove(ruleId) != null
+        if (removed) profiles.replaceAll { _, p -> p.copy(ruleIds = p.ruleIds - ruleId) }
+        removed
+    }
 
-    /** Applies a whole set as one in-memory transaction; on validation failure nothing changes. */
     fun applyAtomically(changes: List<PolicyRule>, deleteIds: Set<String> = emptySet()) = lock.write {
         val before = LinkedHashMap(rules)
         try {
             deleteIds.forEach(rules::remove)
-            changes.forEach { candidate ->
-                require(candidate.name.isNotBlank())
-                require(candidate.priority in 0..10000)
-                require(candidate.condition.startMinuteLocal == null || candidate.condition.startMinuteLocal in 0..1439)
-                require(candidate.condition.endMinuteLocal == null || candidate.condition.endMinuteLocal in 0..1439)
-            }
+            changes.forEach(::validate)
             changes.forEach { rules[it.id] = it.copy(updatedAt = System.currentTimeMillis()) }
         } catch (failure: Throwable) {
             rules.clear()
@@ -129,28 +183,41 @@ class FeatureRuleEngine {
     }
 
     fun preview(context: PolicyContext, now: Long = System.currentTimeMillis()): PolicyDecision = lock.read {
+        if (emergencyDnsBlock) {
+            return@read PolicyDecision(PolicyAction.BLOCK, null, "Emergency DNS protection is enabled")
+        }
+
         val activeException = exceptions.values.firstOrNull {
             it.expiresAt > now &&
                 (it.appId == null || it.appId == context.appId) &&
                 (it.domain == null || normalizeDomain(it.domain) == normalizeDomain(context.domain.orEmpty()))
         }
         if (activeException != null) {
-            return@read PolicyDecision(PolicyAction.ALLOW, null, "Temporary exception: ${activeException.reason}")
+            return@read PolicyDecision(PolicyAction.ALLOW, null, "Temporary exception: " + activeException.reason)
         }
 
-        val matched = rules.values.filter { it.enabled && (context.target == null || it.target == context.target || it.target == PolicyTarget.APPLICATION || it.target == PolicyTarget.PROFILE) && matches(it.condition, context) }.sortedWith(ruleOrder)
+        val activeProfile = activeProfileId
+        val matched = rules.values
+            .filter {
+                it.enabled &&
+                    (activeProfile == null || it.target != PolicyTarget.PROFILE ||
+                        it.id in (profiles[activeProfile]?.ruleIds ?: emptySet())) &&
+                    (context.target == null || it.target == context.target ||
+                        it.target == PolicyTarget.APPLICATION || it.target == PolicyTarget.PROFILE) &&
+                    matches(it.condition, context)
+            }
+            .sortedWith(ruleOrder)
         val winner = matched.firstOrNull()
-        if (winner == null) return@read PolicyDecision(PolicyAction.INHERIT, null, "No matching custom rule")
+            ?: return@read PolicyDecision(PolicyAction.INHERIT, null, "No matching custom rule")
         val conflicts = matched.drop(1).filter { it.action != winner.action }.map { it.id }
         PolicyDecision(
             winner.action,
             winner.id,
-            "Matched '${winner.name}' (priority ${winner.priority})",
+            "Matched '" + winner.name + "' (priority " + winner.priority + ")",
             conflicts
         )
     }
 
-    /** Records a hit after the caller has actually enforced the returned decision. */
     fun recordEnforcedHit(ruleId: String, at: Long = System.currentTimeMillis()) = lock.write {
         val rule = rules[ruleId] ?: return@write
         rules[ruleId] = rule.copy(hitCount = rule.hitCount + 1, lastHitAt = at)
@@ -168,6 +235,26 @@ class FeatureRuleEngine {
         exceptions.entries.removeIf { it.value.expiresAt <= now }
         exceptions.values.sortedBy { it.expiresAt }
     }
+
+    fun putGroup(group: AppGroup) = lock.write {
+        require(group.name.isNotBlank())
+        groups[group.id] = group.copy(name = group.name.trim())
+    }
+
+    fun removeGroup(id: String): Boolean = lock.write { groups.remove(id) != null }
+
+    fun putProfile(profile: PolicyProfile) = lock.write {
+        require(profile.name.isNotBlank())
+        profiles[profile.id] = profile.copy(name = profile.name.trim())
+    }
+
+    fun activateProfile(id: String?): Boolean = lock.write {
+        if (id != null && id !in profiles) return@write false
+        activeProfileId = id
+        true
+    }
+
+    fun setEmergencyDnsBlock(enabled: Boolean) = lock.write { emergencyDnsBlock = enabled }
 
     fun unusedRules(before: Long): List<PolicyRule> = lock.read {
         rules.values.filter { it.enabled && (it.lastHitAt ?: it.createdAt) < before }
@@ -202,6 +289,15 @@ class FeatureRuleEngine {
 
     fun snapshots(): List<PolicySnapshot> = lock.read { snapshots.toList() }
 
+    private fun validate(rule: PolicyRule) {
+        require(rule.name.isNotBlank()) { "Rule name cannot be empty" }
+        require(rule.priority in 0..10000) { "Priority must be between 0 and 10000" }
+        require(rule.condition.startMinuteLocal == null || rule.condition.startMinuteLocal in 0..1439)
+        require(rule.condition.endMinuteLocal == null || rule.condition.endMinuteLocal in 0..1439)
+        require(rule.condition.batteryPercentAtOrBelow == null ||
+            rule.condition.batteryPercentAtOrBelow in 0..100)
+    }
+
     private fun matches(c: RuleCondition, x: PolicyContext): Boolean {
         if (c.appId != null && c.appId != x.appId) return false
         if (c.domain != null && !domainMatches(c.domain, x.domain.orEmpty())) return false
@@ -211,6 +307,10 @@ class FeatureRuleEngine {
         if (c.chargingRequired != null && c.chargingRequired != x.charging) return false
         if (c.screenInteractive != null && c.screenInteractive != x.screenInteractive) return false
         if (c.daysOfWeek.isNotEmpty() && x.dayOfWeek !in c.daysOfWeek) return false
+        if (c.batteryPercentAtOrBelow != null &&
+            (x.batteryPercent == null || x.batteryPercent > c.batteryPercentAtOrBelow)) return false
+        if (c.powerSaveEnabled != null && c.powerSaveEnabled != x.powerSaveEnabled) return false
+        if (c.backgroundOnly != null && x.isForeground != !c.backgroundOnly) return false
         val start = c.startMinuteLocal
         val end = c.endMinuteLocal
         if (start != null && end != null) {
@@ -229,7 +329,7 @@ class FeatureRuleEngine {
     private fun domainMatches(ruleDomain: String, candidate: String): Boolean {
         val rule = normalizeDomain(ruleDomain)
         val value = normalizeDomain(candidate)
-        return rule.isNotEmpty() && (value == rule || value.endsWith(".$rule"))
+        return rule.isNotEmpty() && (value == rule || value.endsWith("." + rule))
     }
 
     private fun normalizeDomain(value: String): String =

@@ -9,12 +9,12 @@ import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.wifi.WifiInfo
 import android.os.BatteryManager
+import android.os.Build
 import android.os.PowerManager
 import com.celzero.bravedns.features.AppGroup
 import com.celzero.bravedns.features.FeaturePolicyStore
 import com.celzero.bravedns.features.FeatureRuleEngine
 import com.celzero.bravedns.features.FeatureRuleState
-import com.celzero.bravedns.features.NetworkKind
 import com.celzero.bravedns.features.PolicyAction
 import com.celzero.bravedns.features.PolicyContext
 import com.celzero.bravedns.features.PolicyProfile
@@ -24,27 +24,44 @@ import com.celzero.bravedns.features.TemporaryException
 import java.util.Calendar
 
 /**
- * Connects New-App rules to Rethink's existing DNS decision path.
- * It does not replace VPN, DNS, firewall, or proxy managers.
+ * Connects New-App rules to Rethink's existing DNS and packet-firewall decision paths.
+ * It never replaces the upstream VPN, DNS, firewall, or proxy managers.
  */
 object FeaturePolicyBridge {
     private val engine = FeatureRuleEngine()
     @Volatile private var store: FeaturePolicyStore? = null
     @Volatile private var appContext: Context? = null
+    @Volatile private var persistenceEnabled = true
+    @Volatile var persistenceError: String? = null
+        private set
 
     @Synchronized
     fun initialize(context: Context) {
         if (store != null) return
         val applicationContext = context.applicationContext
         val localStore = FeaturePolicyStore(applicationContext)
-        val state = localStore.load()
-        engine.restoreState(state)
+        val loadedState = try {
+            localStore.load()
+        } catch (e: Exception) {
+            persistenceEnabled = false
+            persistenceError = e.message ?: "Encrypted policy store unavailable"
+            FeatureRuleState()
+        }
+        engine.restoreState(loadedState)
         appContext = applicationContext
         store = localStore
     }
 
+    @Synchronized
     private fun persist() {
-        store?.save(engine.exportState())
+        if (!persistenceEnabled) return
+        try {
+            store?.save(engine.exportState())
+            persistenceError = null
+        } catch (e: Exception) {
+            persistenceEnabled = false
+            persistenceError = e.message ?: "Could not save encrypted policy state"
+        }
     }
 
     fun exportState(): FeatureRuleState = engine.exportState()
@@ -83,40 +100,77 @@ object FeaturePolicyBridge {
     fun domainOverride(domain: String, uid: Int, now: Long = System.currentTimeMillis()): PolicyAction? {
         if (engine.isEmergencyDnsBlockEnabled()) return PolicyAction.BLOCK
         val calendar = Calendar.getInstance().apply { timeInMillis = now }
-        val decision = engine.preview(buildContext(domain, uid, calendar), now)
-        if (decision.matchedRuleId != null) {
-            engine.recordEnforcedHit(decision.matchedRuleId, now)
-            persist()
-        }
+        val decision = engine.preview(buildContext(domain, null, uid, null, calendar), now)
+        if (decision.matchedRuleId != null) engine.recordEnforcedHit(decision.matchedRuleId, now)
         return when (decision.action) {
             PolicyAction.ALLOW, PolicyAction.BLOCK -> decision.action
             PolicyAction.ROUTE, PolicyAction.INHERIT -> null
         }
     }
 
-    private fun buildContext(domain: String, uid: Int, calendar: Calendar): PolicyContext {
+    /**
+     * Packet-level policy check. Called by TunFirewallManager only after the
+     * upstream explicit app/firewall protections have been evaluated.
+     */
+    fun connectionOverride(
+        uid: Int,
+        domain: String?,
+        ip: String?,
+        isForeground: Boolean?,
+        now: Long = System.currentTimeMillis()
+    ): PolicyAction? {
+        if (engine.isEmergencyDnsBlockEnabled()) return PolicyAction.BLOCK
+        val calendar = Calendar.getInstance().apply { timeInMillis = now }
+        val decision = engine.preview(buildContext(domain, ip, uid, isForeground, calendar), now)
+        if (decision.matchedRuleId != null) engine.recordEnforcedHit(decision.matchedRuleId, now)
+        return when (decision.action) {
+            PolicyAction.ALLOW, PolicyAction.BLOCK -> decision.action
+            PolicyAction.ROUTE, PolicyAction.INHERIT -> null
+        }
+    }
+
+    private fun buildContext(
+        domain: String?,
+        ip: String?,
+        uid: Int,
+        isForeground: Boolean?,
+        calendar: Calendar
+    ): PolicyContext {
         val context = appContext
         val connectivity =
             context?.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
-        val network = try { connectivity?.activeNetwork } catch (_: SecurityException) { null }
-        val capabilities = try {
-            if (network != null) connectivity?.getNetworkCapabilities(network) else null
+
+        val candidates = try {
+            connectivity?.allNetworks.orEmpty().mapNotNull { network ->
+                val caps = connectivity?.getNetworkCapabilities(network) ?: return@mapNotNull null
+                if (caps.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) return@mapNotNull null
+                if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)) return@mapNotNull null
+                network to caps
+            }
         } catch (_: SecurityException) {
+            emptyList()
+        }
+
+        val selected = candidates.firstOrNull {
+            it.second.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
+        } ?: candidates.firstOrNull()
+
+        val capabilities = selected?.second
+        val kind = when {
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> com.celzero.bravedns.features.NetworkKind.WIFI
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> com.celzero.bravedns.features.NetworkKind.CELLULAR
+            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> com.celzero.bravedns.features.NetworkKind.ETHERNET
+            capabilities == null -> null
+            else -> com.celzero.bravedns.features.NetworkKind.OTHER
+        }
+
+        val ssid = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            (capabilities?.transportInfo as? WifiInfo)?.ssid
+                ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
+                ?.trim('"')
+        } else {
             null
         }
-
-        val kind = when {
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) == true -> NetworkKind.WIFI
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) == true -> NetworkKind.CELLULAR
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) == true -> NetworkKind.ETHERNET
-            capabilities?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true -> NetworkKind.VPN
-            capabilities == null -> null
-            else -> NetworkKind.OTHER
-        }
-
-        val ssid = (capabilities?.transportInfo as? WifiInfo)?.ssid
-            ?.takeIf { it.isNotBlank() && it != "<unknown ssid>" }
-            ?.trim('"')
 
         val battery = context?.getSystemService(Context.BATTERY_SERVICE) as? BatteryManager
         val batteryPercent = battery?.getIntProperty(BatteryManager.BATTERY_PROPERTY_CAPACITY)
@@ -128,15 +182,17 @@ object FeaturePolicyBridge {
         return PolicyContext(
             appId = uid.toString(),
             domain = domain,
+            ip = ip,
             network = kind,
             wifiSsid = ssid,
             charging = try { battery?.isCharging } catch (_: Exception) { null },
             screenInteractive = interactive,
             minuteOfDay = calendar.get(Calendar.HOUR_OF_DAY) * 60 + calendar.get(Calendar.MINUTE),
             dayOfWeek = calendar.get(Calendar.DAY_OF_WEEK),
-            target = PolicyTarget.DOMAIN,
+            target = null,
             batteryPercent = batteryPercent,
-            powerSaveEnabled = powerSave
+            powerSaveEnabled = powerSave,
+            isForeground = isForeground
         )
     }
 }

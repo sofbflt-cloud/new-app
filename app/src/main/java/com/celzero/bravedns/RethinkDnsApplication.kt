@@ -69,6 +69,7 @@ class RethinkDnsApplication : Application(), Configuration.Provider {
             koin.loadModules(AppModules)
         }
 
+        com.celzero.bravedns.service.FeaturePolicyBridge.initialize(this)
         maybeForceTvDebugTestMode(this)
         QuickSettingsTileHelper.requestTileUpdate(this)
 

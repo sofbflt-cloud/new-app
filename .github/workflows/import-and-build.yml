@@ -16,27 +16,34 @@ concurrency:
 jobs:
   import-and-build:
     runs-on: ubuntu-latest
-    timeout-minutes: 90
+    timeout-minutes: 120
     steps:
       - name: Checkout destination repository
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
+          ref: main
 
-      - name: Import official Rethink source
+      - name: Import official Rethink source without losing project files
         shell: bash
         run: |
           set -euo pipefail
+          git fetch origin main
+          git rebase origin/main
           git clone --depth 1 https://github.com/celzero/rethink-app.git /tmp/rethink-upstream
-          rsync -a --delete --exclude='.git/' --exclude='.github/' /tmp/rethink-upstream/ ./
+          rsync -a --delete \
+            --exclude='.git/' \
+            --exclude='.github/' \
+            --exclude='NEW_APP_FEATURE_ROADMAP.md' \
+            /tmp/rethink-upstream/ ./
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
             git commit -m "Import official Rethink source from celzero/rethink-app"
-            git push origin HEAD
+            git push origin HEAD:main
           else
-            echo "Destination already matches upstream source."
+            echo "Official upstream source is already synchronized."
           fi
 
       - name: Set up Java 17
@@ -44,16 +51,19 @@ jobs:
         with:
           distribution: temurin
           java-version: "17"
+          cache: gradle
 
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      - name: Verify Gradle tasks
+        run: ./gradlew --no-daemon tasks --all
+
+      - name: Run Android unit tests and lint
+        run: ./gradlew --no-daemon testFdroidFullDebugUnitTest lintFdroidFullDebug
+
       - name: Build F-Droid debug APK
-        shell: bash
-        run: |
-          set -euo pipefail
-          chmod +x ./gradlew
-          ./gradlew --no-daemon lint assembleFdroidFullDebug --stacktrace
+        run: ./gradlew --no-daemon assembleFdroidFullDebug
 
       - name: Upload APK
         uses: actions/upload-artifact@v4

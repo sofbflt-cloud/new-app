@@ -32,6 +32,7 @@ data class DomainRiskReport(
 )
 
 /**
+ * Preview validation build marker: this branch tests the exact implementation snapshot.
  * Transparent local risk scoring. This class never performs reputation lookups:
  * callers must provide evidence already present in local blocklists and logs.
  */

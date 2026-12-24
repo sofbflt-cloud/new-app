@@ -1,20 +1,26 @@
-name: Import upstream Rethink and build APK
+name: Import upstream Rethink and build New-App APK
 
 on:
   workflow_dispatch:
   push:
     paths:
       - ".github/workflows/import-and-build.yml"
+      - "scripts/apply-upstream-patches.py"
       - "app/src/main/java/com/celzero/bravedns/features/**"
       - "app/src/test/java/com/celzero/bravedns/features/**"
       - "app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt"
       - "app/src/main/java/com/celzero/bravedns/service/DomainRulesManager.kt"
+      - "app/src/main/java/com/celzero/bravedns/service/TunFirewallManager.kt"
+      - "app/src/main/java/com/celzero/bravedns/RethinkDnsApplication.kt"
+      - "app/src/main/java/com/celzero/bravedns/ui/bottomsheet/HomeScreenSettingBottomSheet.kt"
+      - "app/src/main/AndroidManifest.xml"
+      - "NEW_APP_FEATURE_ROADMAP.md"
 
 permissions:
   contents: write
 
 concurrency:
-  group: new-app-import-build
+  group: new-app-import-build-\${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -22,34 +28,49 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     steps:
-      - name: Checkout destination repository
+      - name: Checkout the branch that triggered this workflow
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
-          ref: main
+          ref: \${{ github.ref }}
 
-      - name: Import official Rethink source without losing project files
+      - name: Import official Rethink source and re-apply New-App integrations
         shell: bash
         run: |
           set -euo pipefail
-          git fetch origin main
-          git rebase origin/main
+          if [[ "\${GITHUB_REF_TYPE}" != "branch" ]]; then
+            echo "This workflow must run on a branch ref."
+            exit 1
+          fi
+
+          branch="\${GITHUB_REF_NAME}"
+          git fetch origin "\${branch}"
+          git rebase FETCH_HEAD
+
+          rm -rf /tmp/rethink-upstream
           git clone --depth 1 https://github.com/celzero/rethink-app.git /tmp/rethink-upstream
+
           rsync -a --delete \
             --exclude='.git/' \
             --exclude='.github/' \
             --exclude='NEW_APP_FEATURE_ROADMAP.md' \
+            --exclude='scripts/' \
+            --exclude='patches/' \
             --exclude='app/src/main/java/com/celzero/bravedns/features/' \
             --exclude='app/src/test/java/com/celzero/bravedns/features/' \
+            --exclude='app/src/main/java/com/celzero/bravedns/service/FeaturePolicyBridge.kt' \
             /tmp/rethink-upstream/ ./
+
+          python3 scripts/apply-upstream-patches.py
+
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
           if ! git diff --cached --quiet; then
-            git commit -m "Import official Rethink source from celzero/rethink-app"
-            git push origin HEAD:main
+            git commit -m "Sync upstream Rethink and reapply New-App integrations"
+            git push origin "HEAD:\${branch}"
           else
-            echo "Official upstream source is already synchronized."
+            echo "Upstream source is synchronized and New-App patches are current."
           fi
 
       - name: Set up Java 17
@@ -65,13 +86,13 @@ jobs:
       - name: Verify Gradle tasks
         run: ./gradlew --no-daemon tasks --all
 
-      - name: Run Android unit tests and lint
+      - name: Run unit tests and Android lint
         run: ./gradlew --no-daemon testFdroidFullDebugUnitTest lintFdroidFullDebug
 
       - name: Build F-Droid debug APK
         run: ./gradlew --no-daemon assembleFdroidFullDebug
 
-      - name: Upload APK
+      - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: new-app-rethink-fdroid-debug

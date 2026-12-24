@@ -69,4 +69,66 @@ class FeatureRuleEngineTest {
         assertTrue(assessment.issues.any { it.contains("rebinding") })
         assertTrue(assessment.privateAddressAnswers.contains("192.168.1.5"))
     }
+    @Test fun profileScopedRulesActivateOnlyWithTheirProfile() {
+        val engine = FeatureRuleEngine()
+        val profile = PolicyProfile(name = "Home")
+        engine.putProfile(profile)
+        val rule = engine.upsert(
+            PolicyRule(
+                name = "Block background app",
+                target = PolicyTarget.APPLICATION,
+                action = PolicyAction.BLOCK,
+                profileId = profile.id,
+                condition = RuleCondition(appId = "12345")
+            )
+        )
+        val context = PolicyContext(
+            appId = "12345",
+            minuteOfDay = 500,
+            dayOfWeek = 2,
+            target = PolicyTarget.APPLICATION
+        )
+        assertEquals(PolicyAction.INHERIT, engine.preview(context).action)
+        assertTrue(engine.activateProfile(profile.id))
+        assertEquals(rule.id, engine.preview(context).matchedRuleId)
+        assertEquals(PolicyAction.BLOCK, engine.preview(context).action)
+    }
+
+    @Test fun scheduleNetworkBatteryAndBackgroundConditionsAreEvaluatedTogether() {
+        val engine = FeatureRuleEngine()
+        val rule = engine.upsert(
+            PolicyRule(
+                name = "Night mobile restriction",
+                target = PolicyTarget.APPLICATION,
+                action = PolicyAction.BLOCK,
+                condition = RuleCondition(
+                    appId = "12345",
+                    network = NetworkKind.WIFI,
+                    wifiSsid = "Home",
+                    startMinuteLocal = 600,
+                    endMinuteLocal = 900,
+                    daysOfWeek = setOf(2),
+                    batteryPercentAtOrBelow = 20,
+                    powerSaveEnabled = true,
+                    backgroundOnly = true
+                )
+            )
+        )
+        val context = PolicyContext(
+            appId = "12345",
+            minuteOfDay = 700,
+            dayOfWeek = 2,
+            target = PolicyTarget.APPLICATION,
+            network = NetworkKind.WIFI,
+            wifiSsid = "Home",
+            batteryPercent = 15,
+            powerSaveEnabled = true,
+            isForeground = false
+        )
+        assertEquals(rule.id, engine.preview(context).matchedRuleId)
+        assertEquals(PolicyAction.BLOCK, engine.preview(context).action)
+        assertEquals(PolicyAction.INHERIT, engine.preview(context.copy(wifiSsid = "Work")).action)
+        assertEquals(PolicyAction.INHERIT, engine.preview(context.copy(isForeground = true)).action)
+    }
+
 }

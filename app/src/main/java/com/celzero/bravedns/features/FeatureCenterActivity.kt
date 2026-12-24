@@ -44,6 +44,7 @@ class FeatureCenterActivity : AppCompatActivity() {
 
     private lateinit var root: LinearLayout
     private lateinit var appSpinner: Spinner
+    private lateinit var groupSpinner: Spinner
     private lateinit var actionSpinner: Spinner
     private lateinit var networkSpinner: Spinner
     private lateinit var domainInput: EditText
@@ -228,6 +229,11 @@ class FeatureCenterActivity : AppCompatActivity() {
         appSpinner.adapter = ArrayAdapter(this, android.R.layout.simple_spinner_dropdown_item, appLabels)
         card.addFull(appSpinner)
 
+        addText(card, tr("تطبيق القاعدة على", "Apply rule to", "Appliquer la règle à"), 14f, true)
+        groupSpinner = Spinner(this)
+        card.addFull(groupSpinner)
+        refreshGroups()
+
         domainInput = editText(tr("النطاق اختياري مثال: ads.example.com", "Optional domain, e.g. ads.example.com", "Domaine facultatif, ex. ads.example.com"))
         card.addFull(domainInput)
 
@@ -303,6 +309,7 @@ class FeatureCenterActivity : AppCompatActivity() {
             } else {
                 FeaturePolicyBridge.putGroup(AppGroup(name = groupName, appIds = setOf(app.uid.toString())))
                 name.text.clear()
+                refreshGroups()
                 refreshProfiles()
                 showToast(tr("تم حفظ المجموعة محلياً", "Group saved locally", "Groupe enregistré localement"))
             }
@@ -356,6 +363,19 @@ class FeatureCenterActivity : AppCompatActivity() {
         }, LinearLayout.LayoutParams(0, dp(48), 1f).apply { marginStart = dp(4) })
         card.addFull(controls)
         root.addFull(card)
+    }
+
+    private fun refreshGroups() {
+        if (!::groupSpinner.isInitialized) return
+        val groups = FeaturePolicyBridge.groups()
+        val labels = listOf(tr("تطبيق واحد فقط", "Selected app only", "Application sélectionnée uniquement")) +
+            groups.map { it.name }
+        groupSpinner.adapter = ArrayAdapter(
+            this,
+            android.R.layout.simple_spinner_dropdown_item,
+            labels
+        )
+        groupSpinner.setSelection(0)
     }
 
     private fun refreshProfiles() {
@@ -640,8 +660,12 @@ class FeatureCenterActivity : AppCompatActivity() {
             showToast(tr("حد البطارية يجب أن يكون بين 0 و100", "Battery threshold must be between 0 and 100", "Le seuil doit être compris entre 0 et 100"))
             return
         }
+        val selectedGroup = if (::groupSpinner.isInitialized) {
+            FeaturePolicyBridge.groups().getOrNull(groupSpinner.selectedItemPosition - 1)
+        } else null
         val condition = RuleCondition(
-            appId = app.uid.toString(),
+            appId = if (selectedGroup == null) app.uid.toString() else null,
+            groupId = selectedGroup?.id,
             domain = domain,
             network = network,
             wifiSsid = ssid,
